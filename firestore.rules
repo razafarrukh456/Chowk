@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Primitive Definition
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    // User Profile Validation
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'role']) &&
+             data.id == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.email is string && data.email.size() <= 100 &&
+             data.role in ['worker', 'client', 'contractor'] &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
+             (!('experienceYears' in data) || data.experienceYears is number) &&
+             (!('hourlyRate' in data) || data.hourlyRate is number) &&
+             (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+             (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0)) &&
+             (!('isOnline' in data) || data.isOnline is bool) &&
+             (!('skills' in data) || (data.skills is list && data.skills.size() <= 50));
+    }
+
+    // 1. User Profiles
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+      
+      allow create: if isOwner(userId) && isValidId(userId) && 
+                       isValidUserProfile(incoming()) && 
+                       incoming().rating == 5 && incoming().reviewCount == 0;
+      
+      allow update: if isOwner(userId) && isValidId(userId) && 
+                       isValidUserProfile(incoming()) && (
+        // Action: Update Profile Details (Immortal rating/reviewCount protection)
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'bio', 'skills', 'hourlyRate', 'isOnline', 'updatedAt', 'location', 'photoUrl', 'experienceYears', 'paymentInfo']) &&
+        incoming().rating == existing().rating &&
+        incoming().reviewCount == existing().reviewCount
+      );
+    }
+
+    // Booking Validation
+    function isValidBooking(data) {
+      return data.keys().hasAll(['id', 'clientId', 'workerId', 'status', 'rate']) &&
+             data.clientId == request.auth.uid &&
+             data.status in ['pending', 'negotiating', 'accepted', 'rejected', 'completed', 'cancelled'] &&
+             data.rate is number && data.rate > 0 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 2000));
+    }
+
+    // 2. Bookings
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (request.auth.uid == existing().clientId || request.auth.uid == existing().workerId);
+      allow list: if isSignedIn() && (resource.data.clientId == request.auth.uid || resource.data.workerId == request.auth.uid);
+      
+      allow create: if isSignedIn() && isValidId(bookingId) && 
+                       isValidBooking(incoming()) && 
+                       exists(/databases/$(database)/documents/users/$(incoming().workerId));
+      
+      allow update: if isSignedIn() && isValidId(bookingId) && (
+        (request.auth.uid == existing().clientId || request.auth.uid == existing().workerId) &&
+        incoming().clientId == existing().clientId &&
+        incoming().workerId == existing().workerId &&
+        isValidBooking(incoming()) && (
+          // Action: Negotiation
+          incoming().diff(existing()).affectedKeys().hasOnly(['rate', 'status', 'updatedAt', 'description', 'startDate', 'endDate']) ||
+          // Action: Progress/Status Update
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'paymentStatus'])
+        )
+      ) && (
+        // Terminal State Locking
+        existing().status != 'completed' && existing().status != 'cancelled'
+      );
+    }
+
+    // 3. Chats and Messages
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) && request.auth.uid in existing().participants;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+      
+      allow create: if isSignedIn() && isValidId(chatId) && 
+                       request.auth.uid in incoming().participants && 
+                       incoming().participants.size() == 2;
+      
+      allow update: if isSignedIn() && isValidId(chatId) && 
+                       request.auth.uid in existing().participants &&
+                       incoming().participants == existing().participants &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'unreadCount', 'updatedAt']);
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && isValidId(messageId) && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        allow create: if isSignedIn() && isValidId(messageId) && 
+                         request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().text is string && incoming().text.size() <= 1000;
+      }
+    }
+
+    // 4. Job Requests
+    match /jobRequests/{jobRequestId} {
+      allow read: if isSignedIn() && isValidId(jobRequestId);
+      allow list: if isSignedIn();
+      
+      allow create: if isSignedIn() && isValidId(jobRequestId) && 
+                       incoming().clientId == request.auth.uid &&
+                       incoming().status == 'open' &&
+                       incoming().title is string && incoming().title.size() <= 200;
+                       
+      allow update: if isSignedIn() && isValidId(jobRequestId) && 
+                       existing().clientId == request.auth.uid &&
+                       incoming().clientId == existing().clientId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'budget', 'status', 'category', 'location']);
+    }
+
+    // 5. Reviews
+    match /reviews/{reviewId} {
+      allow read: if isSignedIn() && isValidId(reviewId);
+      allow list: if isSignedIn();
+      
+      allow create: if isSignedIn() && isValidId(reviewId) &&
+                       incoming().clientId == request.auth.uid &&
+                       incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
+                       incoming().comment is string && incoming().comment.size() <= 1000 &&
+                       exists(/databases/$(database)/documents/users/$(incoming().workerId));
+      
+      allow update, delete: if false; // Reviews are immutable for now
+    }
+  }
+}

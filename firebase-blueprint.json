@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Public and private profile data for workers and clients.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["worker", "client", "contractor"] },
+        "photoUrl": { "type": "string" },
+        "bio": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "experienceYears": { "type": "number" },
+        "hourlyRate": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "isOnline": { "type": "boolean" },
+        "location": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" },
+            "address": { "type": "string" },
+            "updatedAt": { "type": "number" }
+          }
+        },
+        "paymentInfo": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["JazzCash", "EasyPaisa", "Other"] },
+            "accountNumber": { "type": "string" },
+            "accountName": { "type": "string" }
+          }
+        }
+      },
+      "required": ["id", "name", "email", "role"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Service booking and negotiation state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientId": { "type": "string" },
+        "workerId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "negotiating", "accepted", "rejected", "completed", "cancelled"] },
+        "rate": { "type": "number" },
+        "description": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid"] }
+      },
+      "required": ["id", "clientId", "workerId", "status", "rate"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "Messaging thread between two users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "lastMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "unreadCount": { 
+          "type": "object",
+          "description": "Mapping of userId to number of unread messages."
+        },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual message in a chat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "senderId": { "type": "string" },
+        "text": { "type": "string" },
+        "fileUrl": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileType": { "type": "string" },
+        "timestamp": { "type": "number" }
+      }
+    },
+    "Review": {
+      "title": "Review",
+      "description": "User review for a service provider.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "workerId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string" },
+        "timestamp": { "type": "number" }
+      }
+    },
+    "JobRequest": {
+      "title": "Job Request",
+      "description": "Public posting for a service needed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "budget": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "location": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" },
+            "address": { "type": "string" },
+            "updatedAt": { "type": "number" }
+          }
+        },
+        "createdAt": { "type": "number" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profiles and settings."
+    },
+    "/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Bookings and contracts."
+    },
+    "/chats/{chatId}": {
+      "schema": "Chat",
+      "description": "Chat metadata."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Messages within a chat."
+    },
+    "/reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Public reviews."
+    },
+    "/jobRequests/{jobRequestId}": {
+      "schema": "JobRequest",
+      "description": "Open job postings."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Remix: Remix: ConstructHub",
+  "description": "A platform connecting construction workers, contractors, and laborers with clients. Features real-time location tracking, service booking, and a rating/review system.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": []
+}
